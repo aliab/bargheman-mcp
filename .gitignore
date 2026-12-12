@@ -10,3 +10,6 @@ config.json
 *.token
 .env
 .env.*
+
+# Build output
+dist/

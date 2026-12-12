@@ -13,8 +13,10 @@ Jalali dates in `src/jalali.js`. Tests: `npm test` (node:test).
    bargheman.com/auth, the **user** logs in (mobile + SMS code), and the session is read from localStorage over
    CDP and saved. Login itself cannot be automated: the site uses reCAPTCHA v3 on `/api/otp/*`. Never try to get
    around it. Never ask for the token in chat, and never print it.
-3. Register a client: `... install --client claude-code|claude-desktop|cursor` (without `--client` it prints the
-   JSON). The client must be restarted to pick it up.
+3. Connect AI apps: `... connect` finds and configures every supported app (`src/clients.js`), or name them:
+   `connect claude-desktop chatgpt cursor vscode …`. `install` prints the JSON. Apps must be restarted.
+   Claude Desktop users can install `bargheman.mcpb` from the latest release instead (built by
+   `npm run build:mcpb`, attached by `.github/workflows/release.yml` on `v*` tags).
 
 The config lives in `~/.config/bargheman-mcp/config.json` (`%APPDATA%` on Windows, `BARGHEMAN_CONFIG` overrides).
 The server re-reads it on every tool call, so a new login needs no restart.

@@ -20,12 +20,13 @@ This is plain Node.js ESM (Node 22+) with no build step:
 | `src/api.js` | HTTP client for `api.bargheman.com` |
 | `src/auth.js` | Verifying and saving sessions |
 | `src/browser-login.js` | Browser login over the Chrome DevTools Protocol |
-| `src/clients.js` | Registering with Claude Code, Claude Desktop and Cursor |
+| `src/clients.js` | Detecting AI apps and registering the server with them |
+| `scripts/build-mcpb.mjs` | Builds the Claude Desktop extension (`dist/bargheman.mcpb`) |
 | `src/config.js` | Config file, credential parsing |
 | `src/jalali.js` | Solar Hijri dates |
 
 Try your changes with the MCP Inspector (`npm run inspect`), or register your clone with
-`node bin/bargheman-mcp.js install --client claude-code`.
+`node bin/bargheman-mcp.js connect claude-code`.
 
 ## Guidelines
 
@@ -35,3 +36,9 @@ Try your changes with the MCP Inspector (`npm run inspect`), or register your cl
   containing them. Use made-up values (`0912xxxxxxx`) in tests and docs.
 - Add a test for new logic (`node --test`, no extra frameworks), and update `docs/tools.md` when you add a tool.
 - Update `CHANGELOG.md` under *Unreleased*.
+
+## Releasing
+
+Bump `version` in `package.json`, move the *Unreleased* notes to a new version heading in `CHANGELOG.md`, then
+tag and push (`git tag v1.2.0 && git push --tags`). The release workflow tests, builds and validates
+`bargheman.mcpb`, then publishes the GitHub release.

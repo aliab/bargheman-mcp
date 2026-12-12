@@ -26,3 +26,15 @@ jobs:
       - run: npm test
       - name: CLI smoke test
         run: node bin/bargheman-mcp.js --help
+
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/build-mcpb.mjs
+      - run: npx -y @anthropic-ai/mcpb validate dist/mcpb/manifest.json

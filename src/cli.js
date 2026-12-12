@@ -6,7 +6,7 @@ import { stdin, stdout } from "node:process";
 import { AuthError, BarghemanClient } from "./api.js";
 import { saveCredential, verifyToken } from "./auth.js";
 import { loginWithBrowser, BrowserNotFoundError } from "./browser-login.js";
-import { CLIENTS, installClient, clientSnippets, runningFromNpx } from "./clients.js";
+import { CLIENTS, CLIENT_IDS, detectClients, installClient, clientSnippets, runningFromNpx } from "./clients.js";
 import {
   loadConfig, saveConfig, configPath, describeSession, resolveSession, maskToken, isExpired,
   WEB_LOGIN_URL, PACKAGE, PACKAGE_SPEC,
@@ -189,26 +189,68 @@ async function cmdLogout({ positional, flags }) {
   console.log(c.green(`Removed session "${target}".`));
 }
 
-function cmdInstall({ flags }) {
-  const client = flags.client;
-  if (!client || client === true || client === "print") { console.log(clientSnippets()); return; }
-  try {
-    console.log(c.green(`✓ Added the bargheman MCP server to ${installClient(client)}. Restart the app to load it.`));
-  } catch (e) {
-    console.error(c.red(`✗ ${e.message}\n`));
-    console.log(clientSnippets());
-    process.exitCode = 1;
+/** Connects the given apps and prints what to do next in each. Returns the ids that worked. */
+function connectApps(ids) {
+  const done = [];
+  for (const id of ids) {
+    try {
+      const where = installClient(id);
+      console.log(c.green(`  ✓ ${CLIENTS[id].label}`) + c.dim(`  (${where})`));
+      done.push(id);
+    } catch (e) {
+      console.log(c.red(`  ✗ ${CLIENTS[id].label}: ${e.message}`));
+    }
   }
+  if (done.length) {
+    console.log(c.bold("\nLast step: restart the app"));
+    for (const id of done) console.log(`  • ${c.bold(CLIENTS[id].label)}: ${CLIENTS[id].restart}`);
+    console.log(`\nThen ask, for example: ${c.cyan("\"When is the next planned power outage at my home?\"")}`);
+  }
+  return done;
+}
+
+function printNoAppsHelp() {
+  console.log(c.red("No supported AI app was found on this computer."));
+  console.log(`Supported: ${CLIENT_IDS.map((id) => CLIENTS[id].label).join(", ")}.`);
+  console.log(`The easiest is Claude Desktop (free): ${c.cyan("https://claude.ai/download")}`);
+  console.log(`Install one, then run ${c.cyan(`${SELF} connect`)}. Or add it by hand:\n`);
+  console.log(clientSnippets());
+}
+
+/** `connect [app…|--all]`: with no app named, connects every supported app found on this computer. */
+function cmdConnect({ positional, flags }) {
+  let ids = positional.length ? positional : (typeof flags.client === "string" ? flags.client.split(",") : null);
+  if (flags.all) ids = CLIENT_IDS;
+  if (ids) {
+    const unknown = ids.filter((id) => !CLIENTS[id]);
+    if (unknown.length) {
+      console.error(c.red(`Unknown app: ${unknown.join(", ")}. Use one of: ${CLIENT_IDS.join(", ")}`));
+      process.exitCode = 1; return;
+    }
+  } else {
+    ids = detectClients();
+    if (!ids.length) { printNoAppsHelp(); process.exitCode = 1; return; }
+    console.log(`Found: ${ids.map((id) => CLIENTS[id].label).join(", ")}`);
+  }
+  console.log(c.bold("Connecting bargheman…"));
+  if (!connectApps(ids).length) process.exitCode = 1;
+}
+
+/** `install`: without --client, prints config to paste; with it, same as connect. */
+function cmdInstall(args) {
+  if (typeof args.flags.client !== "string" && !args.positional.length) { console.log(clientSnippets()); return; }
+  cmdConnect(args);
 }
 
 async function cmdSetup({ flags }) {
   if (!stdin.isTTY) {
-    console.error(`setup is interactive; run it in a terminal. Non-interactive: ${SELF} login, then ${SELF} install --client <name>`);
+    console.error(`setup is interactive; run it in a terminal. Non-interactive: ${SELF} login, then ${SELF} connect`);
     process.exitCode = 1; return;
   }
   console.log(c.bold(`\n⚡ Bargheman MCP setup ${c.dim(`v${PACKAGE.version}`)}\n`));
 
-  // Step 1: login (skipped when a working session already exists).
+  // Step 1: log in (skipped when a working session already exists).
+  console.log(c.bold("Step 1 of 2 — log in to bargheman.com"));
   const cfg = loadConfig();
   const active = resolveSession(cfg);
   let needLogin = !active || isExpired(active);
@@ -222,23 +264,23 @@ async function cmdSetup({ flags }) {
     try { reportSaved(await login({ flags: { manual: flags.manual } })); } catch (e) { fail(e); return; }
   }
 
-  // Step 2: connect an AI client.
-  console.log(c.bold("\nWhich app should use it?"));
-  CLIENTS.forEach((cl, i) => console.log(`  ${i + 1}) ${cl}`));
-  console.log(`  ${CLIENTS.length + 1}) show the config to paste myself`);
-  const pick = typeof flags.client === "string" ? flags.client
-    : await withPrompt((ask) => ask(`Choose [1]: `, "1"));
-  const client = CLIENTS.includes(pick) ? pick : CLIENTS[Number(pick) - 1];
-  if (client) {
-    try { console.log(c.green(`✓ Added to ${installClient(client)}. Restart the app to load it.`)); }
-    catch (e) { console.log(c.red(`✗ ${e.message}\n`)); console.log(clientSnippets()); }
-  } else {
-    console.log("\n" + clientSnippets());
+  // Step 2: connect the AI apps found on this computer.
+  console.log(c.bold("\nStep 2 of 2 — connect your AI app"));
+  const found = detectClients();
+  if (!found.length) { printNoAppsHelp(); return; }
+  console.log("Found these AI apps on your computer:");
+  found.forEach((id, i) => console.log(`  ${i + 1}) ${CLIENTS[id].label}`));
+  let ids = found;
+  if (found.length > 1) {
+    const answer = await withPrompt((ask) => ask(`Connect all of them? Press Enter for all, or type numbers (e.g. 1,3): `, ""));
+    if (answer) {
+      ids = answer.split(/[\s,]+/).map((n) => found[Number(n) - 1]).filter(Boolean);
+      if (!ids.length) ids = found;
+    }
   }
-
-  console.log(c.bold("\nAll set."));
-  console.log(`Ask your assistant things like "When is the next planned power outage for my home?"`);
-  console.log(c.dim(`When the session expires (about a month), run ${SELF} login again — or ask the assistant to log you in.\n`));
+  console.log();
+  connectApps(ids);
+  console.log(c.dim(`\nThe login lasts about a month. When it expires, just ask the assistant to log you in again.\n`));
 }
 
 function help() {
@@ -255,7 +297,10 @@ Usage: ${SELF} [command] [options]
   status [--offline]         Show saved sessions and check the active one
   use <name>                 Switch the active session (several accounts are supported)
   logout [name] [--revoke]   Remove a session (--revoke also ends it on bargheman.com)
-  install [--client <app>]   Add the server to ${CLIENTS.join(" | ")}, or print the config
+  connect [app…] [--all]     Connect the AI apps found on this computer (or the ones named)
+  install                    Print the config to paste into any app by hand
+
+Apps: ${CLIENT_IDS.join(", ")}
 
 Environment:
   BARGHEMAN_CONFIG    config file (default: ${configPath()})
@@ -274,6 +319,7 @@ export async function runCli(argv) {
     case "status": case "sessions": return cmdStatus(args);
     case "use": return cmdUse(args);
     case "logout": return cmdLogout(args);
+    case "connect": return cmdConnect(args);
     case "install": return cmdInstall(args);
     case "help": case "--help": case "-h": return help();
     case "version": case "--version": case "-v": return console.log(PACKAGE.version);

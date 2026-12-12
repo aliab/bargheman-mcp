@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-12
+
+### Added
+
+- One-click Claude Desktop extension (`bargheman.mcpb`), attached to every GitHub release. It needs no Node.js
+  and no terminal.
+- `connect` command. It finds the AI apps installed on the computer and connects all of them: Claude Desktop,
+  Claude Code, ChatGPT desktop / Codex, Cursor, VS Code, Windsurf, Gemini CLI and LM Studio.
+- `setup` now connects every detected app automatically and says exactly how to restart each one.
+
+### Changed
+
+- `README.md` is now in Persian; the English version is `README.en.md`.
+- `install --client <app>` is an alias of `connect <app>`.
+
 ## [1.0.0] - 2026-12-12
 
 ### Added
@@ -25,5 +40,6 @@ All notable changes to this project are documented here. The format follows
 - The session is stored in the per-user config directory (`~/.config/bargheman-mcp/config.json`) instead of
   the project folder. An existing `.config` file is migrated automatically.
 
-[Unreleased]: https://github.com/aliab/bargheman-mcp/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/aliab/bargheman-mcp/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/aliab/bargheman-mcp/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/aliab/bargheman-mcp/releases/tag/v1.0.0

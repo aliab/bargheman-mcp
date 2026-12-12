@@ -95,6 +95,9 @@ async function readSession(port) {
  * Pass an AbortSignal to cancel. `onStatus(msg)` receives progress messages.
  */
 export async function loginWithBrowser({ timeoutMs = 10 * 60_000, signal, onStatus = () => {} } = {}) {
+  if (typeof WebSocket !== "function") {
+    throw new Error(`Browser login needs Node.js 22 or newer (this is ${process.version}). Use the manual login (login --manual).`);
+  }
   const exe = findBrowser();
   if (!exe) throw new BrowserNotFoundError();
 

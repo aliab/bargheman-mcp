@@ -1,6 +1,6 @@
 {
   "name": "bargheman-mcp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "MCP server for bargheman.com (برق من): electricity bills, planned power outages, payments and consumption for AI assistants",
   "keywords": [
     "mcp",
@@ -39,6 +39,7 @@
     "login": "node bin/bargheman-mcp.js login",
     "status": "node bin/bargheman-mcp.js status",
     "test": "node --test",
+    "build:mcpb": "node scripts/build-mcpb.mjs",
     "inspect": "npx @modelcontextprotocol/inspector node bin/bargheman-mcp.js"
   },
   "engines": {
