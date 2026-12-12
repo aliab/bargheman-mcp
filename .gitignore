@@ -1,0 +1,12 @@
+node_modules/
+coverage/
+*.log
+.DS_Store
+
+# Local sessions. Never commit these.
+.config
+.config.*.tmp
+config.json
+*.token
+.env
+.env.*

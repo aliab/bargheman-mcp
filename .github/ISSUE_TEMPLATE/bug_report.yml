@@ -1,0 +1,24 @@
+name: Bug report
+description: Something doesn't work
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not paste tokens, mobile numbers, bill ids or full API responses.** Replace them with `xxx`.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `npx -y github:aliab/bargheman-mcp status`
+      render: text
+  - type: input
+    id: env
+    attributes:
+      label: OS, Node version and AI client
+      placeholder: macOS 15, Node 22.12, Claude Desktop
