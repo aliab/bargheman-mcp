@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Remote mode: `serve-http` runs the server over Streamable HTTP for web and mobile apps (Claude custom
+  connectors), protected by a 256-bit secret in the URL path or a bearer header. `login` and `switch_session`
+  are left out remotely. `http-url` prints the connector URL and `--rotate` makes a new secret. Setup with a
+  Cloudflare Tunnel on an always-on computer: [docs/remote.md](docs/remote.md).
+
 ## [1.1.0] - 2026-12-12
 
 ### Added

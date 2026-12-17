@@ -15,6 +15,9 @@ const SETUP_HINT =
   "To fix this, call the `login` tool: it opens a bargheman.com window on the user's computer where they log in " +
   `with their mobile number and SMS code. Alternatively the user can run \`npx -y ${PACKAGE_SPEC} login\` in a terminal. ` +
   "No restart is needed afterwards.";
+const REMOTE_SETUP_HINT =
+  "This server runs remotely, so it cannot open a login window. Ask the user to log in again on the computer " +
+  `that runs it, with \`npx -y ${PACKAGE_SPEC} login\` in a terminal. No restart is needed afterwards.`;
 
 /** State of a login started by the `login` tool (it runs in the background while the user logs in). */
 const loginState = { running: false, startedAt: null, result: null, error: null };
@@ -58,24 +61,30 @@ function ok(value) {
   return { content: [{ type: "text", text }] };
 }
 
-function fail(e) {
-  const msg = e instanceof AuthError ? `${e.message}\n${SETUP_HINT}` : (e?.message ?? String(e));
+function fail(e, hint = SETUP_HINT) {
+  const msg = e instanceof AuthError ? `${e.message}\n${hint}` : (e?.message ?? String(e));
   return { content: [{ type: "text", text: msg }], isError: true };
 }
 
 /** Wraps a tool body: handles auth/API errors and unwraps the API envelope. */
-function tool(fn) {
+function tool(fn, hint) {
   return async (args) => {
     try {
       const result = await fn(args ?? {});
       return ok(result && typeof result === "object" && "data" in result ? result.data ?? result.message ?? null : result);
     } catch (e) {
-      return fail(e);
+      return fail(e, hint);
     }
   };
 }
 
-export function buildServer() {
+/**
+ * Builds the MCP server. With `remote: true` (HTTP mode) the session tools that only make sense on the user's own
+ * screen (`login`, `switch_session`) are left out, and no local paths are reported.
+ */
+export function buildServer({ remote = false } = {}) {
+  const hint = remote ? REMOTE_SETUP_HINT : SETUP_HINT;
+  const wrap = (fn) => tool(fn, hint);
   const server = new McpServer(
     { name: "bargheman", version: PACKAGE.version },
     {
@@ -83,12 +92,16 @@ export function buildServer() {
         "Tools for the user's Bargheman (برق من, bargheman.com) electricity account in Iran: saved bills, " +
         "planned power outages (خاموشی), payments, consumption, meter readings, notifications and requests. " +
         "Dates sent to the API are Solar Hijri \"YYYY/MM/DD\". Start with list_bills to get bill ids. " +
-        "If a tool says the user is not logged in or the session expired, call the `login` tool: it opens a " +
-        "bargheman.com window where the user logs in themselves; then call auth_status to see when it is done.",
+        (remote
+          ? "If a tool says the user is not logged in or the session expired, tell the user to log in again on the " +
+            "computer that runs this server."
+          : "If a tool says the user is not logged in or the session expired, call the `login` tool: it opens a " +
+            "bargheman.com window where the user logs in themselves; then call auth_status to see when it is done."),
     },
   );
+  const LOCAL_ONLY = new Set(["login", "switch_session"]);
   const reg = (name, title, description, inputSchema, handler, readOnly = true) =>
-    server.registerTool(name, {
+    (remote && LOCAL_ONLY.has(name)) ? null : server.registerTool(name, {
       title, description, inputSchema,
       annotations: { readOnlyHint: readOnly, openWorldHint: true },
     }, handler);
@@ -100,19 +113,21 @@ export function buildServer() {
       const cfg = loadConfig();
       const names = Object.keys(cfg.sessions);
       const active = resolveSession(cfg);
-      const lines = [`config: ${configPath()}`, `today (Jalali): ${toJalali()}`];
+      const lines = [...(remote ? [] : [`config: ${configPath()}`]), `today (Jalali): ${toJalali()}`];
       const loginLine = loginStatusLine();
       if (loginLine) lines.push(loginLine);
-      if (!names.length) return ok([...lines, "Not logged in.", loginState.running ? "" : SETUP_HINT].join("\n").trim());
+      if (!names.length) return ok([...lines, "Not logged in.", loginState.running ? "" : hint].join("\n").trim());
       lines.push("sessions:", ...names.map((n) => describeSession(n, cfg.sessions[n], active?.name === n)));
-      if (!active) return ok([...lines, "No active session selected. Use switch_session."].join("\n"));
+      if (!active) return ok([...lines, remote
+        ? `No active session selected. Run \`npx -y ${PACKAGE_SPEC} use <name>\` on the computer that runs this server.`
+        : "No active session selected. Use switch_session."].join("\n"));
       try {
         const res = await getClient().get("/api/ebills/GetBills");
         const bills = res.data?.bill_data;
         lines.push(`live check: OK${Array.isArray(bills) ? ` — ${bills.length} saved bill(s)` : ""}`);
       } catch (e) {
         lines.push(`live check: FAILED — ${e.message}`);
-        if (e instanceof AuthError) lines.push(SETUP_HINT);
+        if (e instanceof AuthError) lines.push(hint);
       }
       return ok(lines.join("\n"));
     });
@@ -146,7 +161,7 @@ export function buildServer() {
   reg("list_bills", "List my bills",
     "List the electricity bills saved in the user's Bargheman account (bill ids, titles, amounts and due info as returned by the site).",
     {},
-    tool(() => getClient().get("/api/ebills/GetBills")));
+    wrap(() => getClient().get("/api/ebills/GetBills")));
 
   reg("get_planned_outages", "Planned outages",
     "Scheduled power outages (برنامه خاموشی) for a bill's address within a Jalali date range. Defaults to today through the next 5 days.",
@@ -155,7 +170,7 @@ export function buildServer() {
       from_date: jalaliDate.optional(),
       to_date: jalaliDate.optional(),
     },
-    tool(({ bill_id, from_date, to_date }) => getClient().post("/api/ebills/PlannedBlackoutsReport", {
+    wrap(({ bill_id, from_date, to_date }) => getClient().post("/api/ebills/PlannedBlackoutsReport", {
       bill_id,
       from_date: normalizeJalali(from_date) ?? jalaliTodayPlus(0),
       to_date: normalizeJalali(to_date) ?? jalaliTodayPlus(5),
@@ -164,33 +179,33 @@ export function buildServer() {
   reg("get_outage_reports", "Outages on a day",
     "Power outages (planned and unplanned) recorded for a bill's address on one Jalali date. Defaults to today.",
     { bill_id: billId, date: jalaliDate.optional() },
-    tool(({ bill_id, date }) => getClient().post("/api/ebills/BlackoutsReport", {
+    wrap(({ bill_id, date }) => getClient().post("/api/ebills/BlackoutsReport", {
       bill_id, date: normalizeJalali(date) ?? jalaliTodayPlus(0),
     })));
 
   reg("get_payment_history", "Payment history",
     "Payments made for a bill since a given Jalali year (default 1397, which is what the site uses).",
     { bill_id: billId, from_year: jalaliYear.optional() },
-    tool(({ bill_id, from_year }) => getClient().post("/api/payment/PaymentHistory", {
+    wrap(({ bill_id, from_year }) => getClient().post("/api/payment/PaymentHistory", {
       bill_identifier: bill_id, FromYear: from_year ?? "1397",
     })));
 
   reg("get_consumption_history", "Consumption history",
     "Billing-period electricity usage history for a bill (normal / peak / low tariff kWh, amounts) since a Jalali year (default 1397).",
     { bill_id: billId, from_year: jalaliYear.optional() },
-    tool(({ bill_id, from_year }) => getClient().post("/api/sale/SaleEnergyHistory", {
+    wrap(({ bill_id, from_year }) => getClient().post("/api/sale/SaleEnergyHistory", {
       bill_identifier: bill_id, FromYear: from_year ?? "1397",
     })));
 
   reg("get_last_meter_reading", "Last meter reading",
     "The most recent meter reading recorded for a bill.",
     { bill_id: billId },
-    tool(({ bill_id }) => getClient().post("/api/sale/v2/GetLastReadData", { bill_identifier: bill_id })));
+    wrap(({ bill_id }) => getClient().post("/api/sale/v2/GetLastReadData", { bill_identifier: bill_id })));
 
   reg("get_load_profile", "Smart-meter load profile",
     "Intraday consumption curve from a smart meter for one Gregorian day (YYYY-MM-DD, default today). Only works for bills with smart meters.",
     { bill_id: billId, date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Gregorian date YYYY-MM-DD") },
-    tool(({ bill_id, date }) => getClient().post("/api/consumptionDiagram", {
+    wrap(({ bill_id, date }) => getClient().post("/api/consumptionDiagram", {
       bill_identifier: bill_id, date: date ?? gregorianToday(),
     })));
 
@@ -201,19 +216,19 @@ export function buildServer() {
       start_date: z.string().describe("Start date, as the site's date picker sends it (try Gregorian YYYY-MM-DD first)"),
       end_date: z.string().describe("End date, same format as start_date"),
     },
-    tool(({ bill_id, start_date, end_date }) => getClient().post("/api/consumptionDiagram/monthly", {
+    wrap(({ bill_id, start_date, end_date }) => getClient().post("/api/consumptionDiagram/monthly", {
       bill_identifier: bill_id, start_date, end_date,
     })));
 
   reg("get_energy_package", "Active energy package",
     "The active prepaid energy package (بسته انرژی) for a bill, if it has a smart meter that supports packages.",
     { bill_id: billId },
-    tool(({ bill_id }) => getClient().post("/api/package/active", { bill_identifier: bill_id })));
+    wrap(({ bill_id }) => getClient().post("/api/package/active", { bill_identifier: bill_id })));
 
   reg("get_profile", "My profile",
     "The logged-in user's verified identity info (name, national id status, mobile) as Bargheman holds it.",
     {},
-    tool(() => getClient().get("/api/users/verified-info")));
+    wrap(() => getClient().get("/api/users/verified-info")));
 
   reg("get_notifications", "Notifications",
     "The user's Bargheman inbox notifications, newest first.",
@@ -222,7 +237,7 @@ export function buildServer() {
       page_size: z.number().int().min(1).max(100).optional().describe("Items per page, default 20"),
       include_read: z.boolean().optional().describe("Include already-read notifications, default true"),
     },
-    tool(async ({ page = 1, page_size = 20, include_read = true }) => {
+    wrap(async ({ page = 1, page_size = 20, include_read = true }) => {
       const res = await getClient().post("/api/notifications", {
         all: false, current_page: page, filter: { includeRead: include_read },
         order: { column: "created_at", dir: "desc" }, order_by: "", page_size, search: "",
@@ -233,19 +248,19 @@ export function buildServer() {
   reg("get_my_requests", "My service requests",
     "Service requests the user filed with the distribution company (new branch, meter change, complaints…) and their status.",
     {},
-    tool(() => getClient().get("/api/users/requests")));
+    wrap(() => getClient().get("/api/users/requests")));
 
   reg("trace_request", "Trace a request",
     "Status and details of one service request by its tracking/reference code (کد رهگیری).",
     { ref_code: z.union([z.string(), z.number()]).describe("Tracking code of the request") },
-    tool(({ ref_code }) => getClient().post("/api/ebills/TraceRequest", {
+    wrap(({ ref_code }) => getClient().post("/api/ebills/TraceRequest", {
       request_data: { ref_code: Number(ref_code), comment: "" },
     })));
 
   reg("get_tickets", "Support tickets",
     "The user's support tickets on Bargheman.",
     {},
-    tool(() => getClient().get("/api/user/ticket/list", { query: { perpage: 100 } })));
+    wrap(() => getClient().get("/api/user/ticket/list", { query: { perpage: 100 } })));
 
   reg("list_regions", "Provinces and regions",
     "Public lookup of provinces (type 1, default) or the regions/cities inside one (pass type and the parent code). No login needed.",
@@ -253,7 +268,7 @@ export function buildServer() {
       type: z.number().int().optional().describe("1 = provinces (default); other values list children of `code`"),
       code: z.union([z.string(), z.number()]).optional().describe("Parent region code"),
     },
-    tool(({ type = 1, code }) => new BarghemanClient({ apiBase: loadConfig().apiBase })
+    wrap(({ type = 1, code }) => new BarghemanClient({ apiBase: loadConfig().apiBase })
       .get("/api/providers/regions", { auth: false, query: { type, code } })));
 
   reg("api_get", "Raw GET request",
@@ -263,7 +278,7 @@ export function buildServer() {
       path: z.string().regex(/^\/api\/[A-Za-z0-9_\-/.]+$/).describe("Path starting with /api/"),
       query: z.record(z.string(), z.string()).optional().describe("Query-string parameters"),
     },
-    tool(({ path, query }) => getClient().get(path, { query })));
+    wrap(({ path, query }) => getClient().get(path, { query })));
 
   return server;
 }

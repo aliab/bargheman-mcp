@@ -6,6 +6,7 @@ import { stdin, stdout } from "node:process";
 import { AuthError, BarghemanClient } from "./api.js";
 import { saveCredential, verifyToken } from "./auth.js";
 import { loginWithBrowser, BrowserNotFoundError } from "./browser-login.js";
+import { serveHttp, resolveSecret, DEFAULT_HTTP_PORT, DEFAULT_HTTP_HOST } from "./http.js";
 import { CLIENTS, CLIENT_IDS, detectClients, installClient, clientSnippets, runningFromNpx } from "./clients.js";
 import {
   loadConfig, saveConfig, configPath, describeSession, resolveSession, maskToken, isExpired,
@@ -283,6 +284,36 @@ async function cmdSetup({ flags }) {
   console.log(c.dim(`\nThe login lasts about a month. When it expires, just ask the assistant to log you in again.\n`));
 }
 
+// ---------- remote (HTTP) mode ----------
+
+function connectorPath(secret) { return `/mcp/${secret}`; }
+
+function cmdHttpUrl({ flags }) {
+  const { secret, source } = resolveSecret({ rotate: Boolean(flags.rotate) });
+  if (source === "rotated") console.log(c.green("✓ New secret saved. The old connector URL no longer works; update it in your apps."));
+  const base = typeof flags.base === "string" ? flags.base.replace(/\/+$/, "") : "https://<your-tunnel-host>";
+  console.log(`${base}${connectorPath(secret)}`);
+  console.log(c.dim("Keep this URL private: anyone who has it can read your Bargheman account."));
+}
+
+async function cmdServeHttp({ flags }) {
+  const port = flags.port ? Number(flags.port) : Number(process.env.PORT) || DEFAULT_HTTP_PORT;
+  const host = typeof flags.host === "string" ? flags.host : process.env.BARGHEMAN_HTTP_HOST || DEFAULT_HTTP_HOST;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`Invalid port: ${flags.port}`);
+  const { secret, source } = resolveSecret();
+  await serveHttp({ port, host, secret });
+  console.error(`[bargheman-mcp] HTTP MCP server listening on http://${host}:${port}`);
+  console.error(`[bargheman-mcp] secret: ${source === "env" ? "from BARGHEMAN_HTTP_SECRET" : source === "new" ? "new, saved to the config" : "from the config"}`);
+  console.error(`[bargheman-mcp] connector URL: https://<your-tunnel-host>/mcp/<secret>  (print it with: ${SELF} http-url)`);
+  if (host !== DEFAULT_HTTP_HOST && host !== "localhost" && host !== "::1") {
+    console.error(c.red("[bargheman-mcp] warning: listening on a non-local address. Put it behind HTTPS (a tunnel) before exposing it."));
+  }
+  const cfg = loadConfig();
+  const session = resolveSession(cfg);
+  if (!session) console.error(c.red(`[bargheman-mcp] not logged in yet: run \`${SELF} login\` on this computer.`));
+  else if (isExpired(session)) console.error(c.red(`[bargheman-mcp] session "${session.name}" expired: run \`${SELF} login\`.`));
+}
+
 function help() {
   console.log(`bargheman-mcp v${PACKAGE.version} — MCP server for bargheman.com (برق من)
 
@@ -299,6 +330,11 @@ Usage: ${SELF} [command] [options]
   logout [name] [--revoke]   Remove a session (--revoke also ends it on bargheman.com)
   connect [app…] [--all]     Connect the AI apps found on this computer (or the ones named)
   install                    Print the config to paste into any app by hand
+  serve-http                 Run the MCP server over HTTP for web/mobile apps, behind a tunnel
+        --port <n>           Port (default ${DEFAULT_HTTP_PORT}, or $PORT)
+        --host <addr>        Address to listen on (default ${DEFAULT_HTTP_HOST})
+  http-url [--base <url>]    Print the private connector URL for serve-http
+        --rotate             Make a new secret (the old URL stops working)
 
 Apps: ${CLIENT_IDS.join(", ")}
 
@@ -306,6 +342,7 @@ Environment:
   BARGHEMAN_CONFIG    config file (default: ${configPath()})
   BARGHEMAN_SESSION   session name to use for this process
   BARGHEMAN_BROWSER   browser executable for login (Chrome, Edge, Brave or Chromium)
+  BARGHEMAN_HTTP_SECRET  secret for serve-http (default: generated once and kept in the config file)
 `);
 }
 
@@ -321,6 +358,8 @@ export async function runCli(argv) {
     case "logout": return cmdLogout(args);
     case "connect": return cmdConnect(args);
     case "install": return cmdInstall(args);
+    case "serve-http": case "http": return cmdServeHttp(args);
+    case "http-url": return cmdHttpUrl(args);
     case "help": case "--help": case "-h": return help();
     case "version": case "--version": case "-v": return console.log(PACKAGE.version);
     default:

@@ -50,7 +50,8 @@ To reconnect later, or after installing a new app, run `npx -y github:aliab/barg
 | VS Code (Copilot agent mode) | `connect` writes the user `mcp.json` | |
 | Gemini CLI, LM Studio | `connect` | |
 
-The web and mobile versions of Claude and ChatGPT can't reach a server running on your computer.
+The web and mobile versions of Claude and ChatGPT can't reach a server running on your computer directly. To use
+it there, run it in remote mode behind a free tunnel: [docs/remote.md](docs/remote.md).
 
 Manual config for every app: [docs/clients.md](docs/clients.md). The short version, for any app with an
 `mcpServers` config:
@@ -117,6 +118,7 @@ Details: [docs/login.md](docs/login.md) · Report a vulnerability: [SECURITY.md]
 
 - [Logging in and sessions](docs/login.md)
 - [Connecting AI apps](docs/clients.md)
+- [Remote mode for web and mobile apps](docs/remote.md)
 - [Tool reference](docs/tools.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [Contributing](CONTRIBUTING.md)
